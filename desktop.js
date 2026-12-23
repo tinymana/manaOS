@@ -116,7 +116,7 @@ const APP = window.APPREG = {
     const send = () => { if (chat.busy) return chat.ctl.abort(); const t = box.value; if (!t.trim()) return; box.value = ''; box.style.height = ''; sendChat(t); };
     go.onclick = send; box.oninput = () => { box.style.height = 'auto'; box.style.height = box.scrollHeight + 3 + 'px'; }; box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!chat.busy) send(); } };
     el.append(list, h('div', { class: 'cmp' }, h('button', { class: 'ib', 'aria-label': 'Clear conversation', onclick: async () => { if (!chat.busy && chat.turns.length && await confirmBox({ title: 'Clear this conversation?', ok: 'Clear' })) { chat.turns = []; saveChat(); draw(); } } }, icon('trash')), box, go));
-    win.on('chat', draw); win.take = a => { if (a?.fill) { box.value = a.fill; box.oninput(); box.focus(); } }; win.take(arg); draw('new'); setTimeout(() => list.scrollTop = 1e7); if (!coarse) box.focus();
+    win.on('chat', draw); win.take = a => { if (a?.fill) { box.value = a.fill; box.oninput(); box.focus(); } }; win.snap = () => box.value ? { fill: box.value } : null; win.take(arg); draw('new'); setTimeout(() => list.scrollTop = 1e7); if (!coarse) box.focus();
   } },
 
   terminal: { name: 'Mana Shell', color: '#1b2268', icon: 'term', w: 700, h: 440, build(el, win, arg) {
@@ -226,7 +226,7 @@ const APP = window.APPREG = {
       } catch (e) { st.textContent = e.message; code.hidden = true; } finally { ctl = null; label(); }
     };
     go.onclick = build; el.append(h('div', { class: 'scroll' }, h('div', { class: 'pg' }, h('h3', { text: 'Describe an app and Claude writes it' }), h('p', { text: 'It is installed on this system as a file you can open, edit or delete.' }), h('div', { style: 'display:grid;gap:10px' }, pick, box, ideas, go, st, code), res)));
-    win.on('apps', fill); win.onclose = () => ctl?.abort(); win.take = a => { if (a?.prompt) box.value = a.prompt; if (a?.path) { fill(); pick.value = a.path; label(); } if (a?.prompt && !ctl) build(); }; fill(); win.take(arg);
+    win.on('apps', fill); win.onclose = () => ctl?.abort(); win.snap = () => ({ draft: box.value }); win.take = a => { if (a?.draft) box.value = a.draft; if (a?.prompt) box.value = a.prompt; if (a?.path) { fill(); pick.value = a.path; label(); } if (a?.prompt && !ctl) build(); }; fill(); win.take(arg);
   } },
 
   monitor: { name: 'Monitor', color: '#0a8f5b', icon: 'pulse', one: true, w: 600, h: 560, build(el, win) {
@@ -288,7 +288,7 @@ window.openTarget = (t, cwd = HOME) => { const p = norm(t, cwd); if (fs.has(p)) 
 
 /* ---------- desktop furniture ---------- */
 function drawDock() {
-  const DOCK = host.on ? ['claude', 'projects', 'realterm', 'computer', 'editor', 'appmaker', 'files', 'monitor', 'settings'] : ['claude', 'projects', 'files', 'terminal', 'appmaker', 'editor', 'monitor', 'settings'];
+  const DOCK = host.on ? ['claude', 'day', 'projects', 'ideas', 'realterm', 'computer', 'editor', 'appmaker', 'settings'] : ['claude', 'day', 'projects', 'ideas', 'files', 'terminal', 'appmaker', 'editor', 'monitor', 'settings'];
   const mine = wins.filter(w => !DOCK.includes(w.app)), btn = (id, a, wide, act) => h('button', { class: [wide && 'wide', wins.some(w => w.app === id) && 'run'].filter(Boolean).join(' '), title: a.name, 'aria-label': a.name, onclick: act || (() => { const W = wins.filter(w => w.app === id).sort((x, y) => y.z - x.z), t = top(); if (!W.length) return launch(id); if (W[0] === t && W.length === 1) { t.min = true; restack(); } else focus(W[W[0] === t ? W.length - 1 : 0]); }) }, tile(a));
   $('#dock').replaceChildren(...DOCK.map((id, i) => btn(id, APP[id], i > 3)), ...[...new Set(mine.map(w => w.app))].map(p => btn(p, appInfo(p), true)), btn('', { name: 'All apps', color: '#3b45b0', icon: 'grid' }, false, menu));
 }
@@ -307,7 +307,7 @@ let booted = false;
 on('core', () => { document.body.classList.toggle('think', core.busy > 0); if (booted) $('#bootlog').textContent = core.busy ? 'Claude is thinking' : core.state === 'offline' ? 'Claude is not reachable here. Everything else works.' : core.state === 'ready' ? 'Claude is ready' : 'Waking Claude'; });
 on('apps', drawDock);
 $('#brand').onclick = menu; $('#clock').onclick = () => launch('monitor'); $('#saved').onclick = () => launch('settings'); $('#star').onclick = () => launch('claude');
-$('#ask').onsubmit = e => { e.preventDefault(); const t = $('#askbox').value; if (!t.trim()) return launch('claude'); if (chat.busy) return notify('Claude is still working', 'Wait for it to finish, or press Stop.'); $('#askbox').value = ''; $('#askbox').blur(); launch('claude'); sendChat(t); };
+$('#ask').onsubmit = e => { e.preventDefault(); const t = $('#askbox').value; if (!t.trim()) return launch('claude'); const idea = /^\s*idea\s*:\s*(.+)/is.exec(t); if (idea) { IDEA.add(idea[1].trim()); $('#askbox').value = ''; return notify('Idea kept', idea[1].slice(0, 80), ['Open', () => launch('ideas')]); } if (chat.busy) return notify('Claude is still working', 'Wait for it to finish, or press Stop.'); $('#askbox').value = ''; $('#askbox').blur(); launch('claude'); sendChat(t); };
 $('#tries').append(...['What should I work on next?', 'Build me a habit tracker', 'Give me a tour'].map(t => h('button', { text: t, onclick: () => { if (chat.busy) return launch('claude'); launch('claude'); sendChat(t); } })));
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#menu').hidden) $('#menu').hidden = true; if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); menu(); } if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); launch('terminal'); } });
 addEventListener('resize', restack);
@@ -315,16 +315,22 @@ addEventListener('resize', restack);
 /* ---------- connecting the real computer ---------- */
 function hostPanel() {
   const go = (t, f) => h('button', { class: 'btn go', text: t, onclick: async () => { try { await f(); } catch (e) { oops(e); } } }), p = t => h('p', { text: t });
-  if (host.on) return [p(`Connected to ${host.info.hostname}. Claude can run commands on it. Ones that only look run at once; anything else asks you first.`), h('button', { class: 'btn', text: 'Change permissions', onclick: () => host.d.permissions.manage().catch(oops) })];
-  if (host.d?.fs) return [p('ManaOS is installed here but not connected yet. Full access lets it open your real files and run real commands. Claude asks before running anything that changes something.'), go(host.state === 'denied' ? 'Open permissions' : 'Connect this computer', hostConnect)];
+  if (host.on) return [p(`Latched on to ${host.info.hostname}. Claude can run commands on it. Ones that only look run at once; anything else asks you first.`), h('div', { class: 'seg' }, h('button', { class: 'btn', text: 'Let go', onclick: () => hostRelease() }), h('button', { class: 'btn', text: 'Change permissions', onclick: () => host.d.permissions.manage().catch(oops) }))];
+  if (host.d?.fs) return [p('ManaOS is installed here but has not latched on yet. Full access lets it open your real files and run real commands. Claude asks before running anything that changes something.'), go(host.state === 'denied' ? 'Open permissions' : 'Latch on to this computer', hostConnect)];
   if (host.install === 'available') return [p('Install ManaOS as an app to use your real files, terminal and repos here.'), go('Install on this computer', async () => { const r = await host.d.install.request(); if (r === 'installed') { host.install = r; emit('host'); } })];
   if (host.install === 'installed') return [p('ManaOS is installed on this computer. Your real files and terminal work in the app, not in this page.'), go('Open the app', () => host.d.install.open?.())];
-  return [p('To use your real files and terminal, open ManaOS in the Claude desktop app on your Mac or PC and choose Install as app. Do it once on each computer.')];
+  return [p('To use your real files and terminal, open ManaOS in the Claude desktop app on your Mac, PC or Linux machine and choose Install as app. Do it once on each computer.')];
 }
-window.UI = { $, h, icon, tile, esc, md, SVG, coarse, small, oops, promptBox, openWin, focus, top, wins, hostPanel, APP };
+const D0 = () => $('#desk').getBoundingClientRect();
+const snapAll = () => { const D = D0(); return { ask: $('#askbox').value, wins: [...wins].sort((a, b) => a.z - b.z).map(w => ({ app: w.app, arg: w.snap?.() ?? null, f: [w.r.x / D.width, w.r.y / D.height, w.r.w / D.width, w.r.h / D.height].map(v => +v.toFixed(3)), min: !!w.min, max: w.el.classList.contains('max') })) }; };
+function openSaved(w) {
+  const D = D0(), a = APP[w.app]; if (!a && !(w.app.endsWith('.app') && fs.has(w.app))) return; const f = w.f || [.1, .05, .7, .8], W = Math.min(D.width - 12, Math.max(340, f[2] * D.width)), H = Math.min(D.height - 10, Math.max(260, f[3] * D.height)), rect = { w: W, h: H, x: Math.max(4, Math.min(f[0] * D.width, D.width - W - 6)), y: Math.max(2, Math.min(f[1] * D.height, D.height - H - 4)) };
+  const o = a ? openWin({ app: w.app, title: a.name, w: a.w, h: a.h, build: a.build, arg: w.arg, rect }) : runApp(w.app); o.min = !!w.min; if (w.max) o.el.classList.add('max'); restack(); return o;
+}
+window.UI = { sendChat, dialog, snapAll, openSaved, $, h, icon, tile, esc, md, SVG, coarse, small, oops, promptBox, openWin, focus, top, wins, hostPanel, APP };
 window.EXTRA?.forEach(f => f(window.UI));
-let offered = false;
-on('host', () => { drawDock(); emit('config'); if (host.d?.fs && host.state === 'prompt' && !offered) { offered = true; notify('Use your real files here?', 'ManaOS can open this computer’s files, terminal and repos.', ['Connect', () => hostConnect().catch(oops)]); } });
+const hot = window.claude?.hot; let offered = false;
+on('host', () => { drawDock(); emit('config'); if (host.d?.fs && host.state === 'prompt' && !offered && !hot?.data?.wins) { offered = true; notify('Use your real files here?', 'ManaOS can open this computer’s files, terminal and repos.', ['Latch on', () => hostConnect().catch(oops)]); } });
 on('synced', L => { if (L.includes(CONV) && !chat.busy) { try { const t = JSON.parse(fs.read(CONV)); if (Array.isArray(t)) { chat.turns = t; emit('chat', 'new'); } } catch { } } });
 
 /* ---------- boot ---------- */
@@ -341,11 +347,10 @@ async function start(was) {
   const readChat = () => { try { const t = JSON.parse(fs.read(CONV)); if (Array.isArray(t) && !chat.turns.length) { chat.turns = t.filter(x => x && typeof x.text === 'string'); emit('chat', 'new'); } } catch { } };
   readChat(); if (store.mode === 'connecting') { const off = on('store', () => { if (store.mode !== 'connecting') { off(); readChat(); } }); }
   if (was?.ask) $('#askbox').value = was.ask;
-  for (const w of was?.wins || []) try { const o = w.app.endsWith('.app') ? runApp(w.app) : openWin({ app: w.app, title: APP[w.app].name, w: APP[w.app].w, h: APP[w.app].h, build: APP[w.app].build, arg: w.arg, rect: w.r }); o.min = w.min; if (w.max) o.el.classList.add('max'); } catch { }
-  restack(); log('kernel', 'desktop up'); await wait(quiet ? 0 : 500); booted = true; emit('core'); setTimeout(() => document.body.classList.remove('boot'), 1500);
+  for (const w of was?.wins || []) try { openSaved(w); } catch { }
+  restack(); log('kernel', 'desktop up'); window.FLOAT?.boot(!!was?.wins?.length).catch(e => log('float', e.message, 'warn')); await wait(quiet ? 0 : 500); booted = true; emit('core'); setTimeout(() => document.body.classList.remove('boot'), 1500);
 }
-const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ ask: $('#askbox').value, wins: [...wins].sort((a, b) => a.z - b.z).map(w => ({ app: w.app, arg: w.snap?.() ?? null, r: w.r, min: !!w.min, max: w.el.classList.contains('max') })) }));
+hot?.snapshot?.(() => snapAll());
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
 addEventListener('pagehide', () => { if (store.dirty.size) flush(); });
 }

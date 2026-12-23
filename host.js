@@ -2,6 +2,7 @@
 /* The real computer. Only present when ManaOS runs as an installed desktop app
    and the person has allowed full access. Everything here is off elsewhere. */
 const host = { d: null, on: false, state: 'checking', install: 'unavailable', info: null, id: '', label: '', win: false };
+const quietGet = k => { try { return localStorage.getItem(k); } catch { return null; } }, quietSet = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { } };
 const slash = p => String(p).replace(/\\/g, '/');
 const native = p => host.win ? p.replace(/\//g, '\\') : p;
 const hostTilde = p => host.info && (p === host.info.homedir || p.startsWith(host.info.homedir + '/')) ? '~' + p.slice(host.info.homedir.length) : p;
@@ -17,19 +18,21 @@ const hostReady = use('desktop').then(async d => {
 }).catch(() => { host.state = 'web'; emit('host'); });
 async function hostCheck() {
   let s = 'unavailable'; for (let i = 0; i < 4; i++) { s = await host.d.permissions.state('full-access').catch(() => 'unavailable'); if (s !== 'unavailable') break; await wait(700); }
-  host.state = s; if (s === 'granted') await hostUpNow(); emit('host');
+  host.state = s; if (s === 'granted' && quietGet('mana-loose') !== '1') await hostUpNow(); emit('host');
 }
 async function hostUpNow() {
   const i = await host.d.os.info(); host.info = { ...i, homedir: slash(i.homedir), tmpdir: slash(i.tmpdir) }; host.win = i.platform === 'win32';
-  host.id = slug(i.hostname.replace(/\.local$/, '')); host.label = host.win ? 'PC' : i.platform === 'darwin' ? 'Mac' : 'computer';
+  host.id = slug(i.hostname.replace(/\.local$/, '')); host.label = host.win ? 'PC' : i.platform === 'darwin' ? 'Mac' : 'Linux PC';
   host.on = true; log('host', `connected to ${i.hostname}`); await loadMachine();
 }
+/* Let go of this computer: nothing here can reach it until the person latches on again. */
+function hostRelease() { quietSet('mana-loose', '1'); host.on = false; okayed.clear(); log('host', 'let go of ' + host.info.hostname); emit('host'); }
 /* Call from a click: the first time, the desktop app asks the person. */
 async function hostConnect() {
-  if (host.on) return true;
+  if (host.on) return true; quietSet('mana-loose', null);
   if (!host.d?.fs) throw Error('Install ManaOS as a desktop app first.');
   if (host.state === 'denied') { await host.d.permissions.manage(); }
-  else await host.d.permissions.request(['full-access']);
+  else await host.d.permissions.request(['full-access', 'notifications', 'shortcuts', 'menu-bar']);
   await hostCheck();
   if (!host.on) throw Error(host.state === 'denied' ? 'Access is turned off. Turn on full access in the app’s Permissions.' : 'Access was not allowed.');
   return true;

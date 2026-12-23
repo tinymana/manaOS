@@ -1,6 +1,6 @@
 'use strict';
 /* ManaOS kernel: events, filesystem, storage, processes, and Claude as PID 1. */
-const VERSION = '1.1', HOME = '/home/user', T0 = Date.now();
+const VERSION = '1.2', HOME = '/home/user', T0 = Date.now();
 const bus = new EventTarget();
 const emit = (n, d) => bus.dispatchEvent(new CustomEvent(n, { detail: d }));
 const on = (n, f) => { const g = e => f(e.detail); bus.addEventListener(n, g); return () => bus.removeEventListener(n, g); };
@@ -297,7 +297,7 @@ home:
 ${home}
 
 Memory file:
-${mem}${hostPrompt()}`;
+${mem}${hostPrompt()}${window.DAY?.prompt() || ''}`;
 }
 
 /* One agent turn. cb: onText(whole), onStep({name,label,out,code,done}) */
@@ -316,7 +316,7 @@ async function agent(prompt, { history = [], signal, onText, onStep, title } = {
       execute: i => step('write', 'Write ' + i.path, () => { const p = norm(i.path, HOME); fs.mkdir(dirname(p), { agent: true }, true); fs.write(p, i.content, { agent: true }); return `wrote ${tilde(p)} (${human(fs.size(p))})`; })() },
     { name: 'build_app', description: 'Install an app you wrote (or replace one by the same name) and open it. Returns its path.', inputSchema: obj({ name: str('Short app name'), html: str('The whole app HTML') }, ['name', 'html']),
       execute: i => step('app', 'Build ' + i.name, () => { const p = installApp(i.name, i.html, { agent: true }); launch(p); return 'installed and opened ' + tilde(p); })() },
-    { name: 'open', description: 'Open a window for the person: a built-in app (terminal, files, editor, monitor, settings, appmaker, projects, realterm for the real computer terminal, computer for its files), an installed app name, or a file or folder path.', inputSchema: obj({ target: str('App name or path') }, ['target']),
+    { name: 'open', description: 'Open a window for the person: a built-in app (terminal, files, editor, monitor, settings, appmaker, projects, day, ideas, realterm for the real computer terminal, computer for its files), an installed app name, or a file or folder path.', inputSchema: obj({ target: str('App name or path') }, ['target']),
       execute: i => step('open', 'Open ' + i.target, () => { openTarget(String(i.target)); return 'opened'; })() },
     ...hostTools(step, str, obj),
   ];
