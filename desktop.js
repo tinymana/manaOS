@@ -43,6 +43,7 @@ const dialog = make => dlgQ = dlgQ.then(() => new Promise(done => {
   ($('#dlg input') || $('#dlg .btn.go') || $('#dlg .btn'))?.focus();
 }));
 window.confirmBox = ({ title, body, ok = 'OK', bad }) => dialog(c => [h('h3', { text: title }), body && h('pre', { text: body }), h('div', { class: 'row' }, h('button', { class: 'btn', text: 'Cancel', onclick: () => c(false) }), h('button', { class: 'btn ' + (bad ? 'bad' : 'go'), text: ok, onclick: () => c(true) }))].filter(Boolean)).then(v => !!v);
+window.askBox = ({ title, body, ok, also }) => dialog(c => [h('h3', { text: title }), h('pre', { text: body }), h('div', { style: 'display:grid;gap:8px' }, h('button', { class: 'btn go', text: ok, onclick: () => c('ok') }), h('button', { class: 'btn', text: also, onclick: () => c('also') }), h('button', { class: 'btn', text: 'Don’t run', onclick: () => c(null) }))]);
 const promptBox = (title, value = '', ok = 'OK') => dialog(c => { const i = h('input', { class: 'fld', id: 'dlgin', value, 'aria-label': title, autocapitalize: 'off' }); setTimeout(() => i.select()); return [h('h3', { text: title }), h('form', { onsubmit: e => { e.preventDefault(); c(i.value.trim() || null); } }, i, h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => c(null) }), h('button', { class: 'btn go', text: ok })))]; });
 on('notify', ({ title, body, act }) => {
   const t = h('div', { class: 'toast' }, h('div', {}, h('b', { text: title }), body || ''), act && h('button', { text: act[0], onclick: () => { act[1](); t.remove(); } }));
@@ -59,6 +60,7 @@ function openWin({ app, title, w = 720, h: ht = 500, build, arg, rect }) {
   const D = $('#desk').getBoundingClientRect(), k = wins.length % 6;
   w = Math.min(w, D.width - 24); ht = Math.min(ht, D.height - 16);
   const r = rect || { x: Math.max(8, (D.width - w) / 2 + (k - 1) * 26), y: Math.max(4, (D.height - ht) / 2 + (k - 1) * 22), w, h: ht };
+  if (!rect) { r.x = Math.max(8, Math.min(r.x, D.width - w - 8)); r.y = Math.max(4, Math.min(r.y, D.height - ht - 6)); }
   const body = h('div', { class: 'body' }), b = h('b', { text: title });
   const bar = h('div', { class: 'tb' }, b, h('button', { 'aria-label': 'Minimize', onclick: () => { win.min = true; restack(); } }, icon('min')), h('button', { class: 'bmax', 'aria-label': 'Maximize', onclick: () => win.el.classList.toggle('max') }, icon('max')), h('button', { 'aria-label': 'Close', onclick: () => win.close() }, icon('x')));
   const rz = h('div', { class: 'rz' }), el = h('section', { class: 'win', 'aria-label': title }, bar, body, rz);
@@ -117,7 +119,7 @@ const APP = window.APPREG = {
     win.on('chat', draw); win.take = a => { if (a?.fill) { box.value = a.fill; box.oninput(); box.focus(); } }; win.take(arg); draw('new'); setTimeout(() => list.scrollTop = 1e7); if (!coarse) box.focus();
   } },
 
-  terminal: { name: 'Terminal', color: '#1b2268', icon: 'term', w: 700, h: 440, build(el, win, arg) {
+  terminal: { name: 'Mana Shell', color: '#1b2268', icon: 'term', w: 700, h: 440, build(el, win, arg) {
     const out = h('div'), inp = h('input', { 'aria-label': 'Terminal input', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'autocorrect': 'off', enterkeyhint: 'send' }), ps = h('span'), pl = h('label', { class: 'pl' }, ps, inp), scr = h('div', { class: 'scroll term' }, out, pl);
     let ctl = null, reading = null, hi = 0, draft = '', pre = null; const sh = newShell({ cwd: arg?.cwd && fs.isDir(arg.cwd) ? arg.cwd : HOME }); win.sh = sh;
     const HF = HOME + '/.mana_history'; try { sh.hist = lines(fs.read(HF)); } catch { } hi = sh.hist.length;
@@ -186,11 +188,13 @@ const APP = window.APPREG = {
 
   editor: { name: 'Editor', color: '#00a3d9', icon: 'pen', w: 720, h: 540, build(el, win, arg) {
     let path = typeof arg === 'string' ? arg : arg?.path || null, saved = '', undo = null, ctl = null;
-    try { saved = path && fs.has(path) ? fs.read(path) : ''; } catch (e) { oops(e); path = null; }
+    try { saved = path && !path.startsWith('host:') && fs.has(path) ? fs.read(path) : ''; } catch (e) { oops(e); path = null; }
     if (/^data:image\/(png|jpeg|gif|webp);/.test(saved)) { el.append(h('div', { class: 'scroll', style: 'display:grid;place-items:center;padding:12px' }, h('img', { src: saved, alt: basename(path), style: 'max-width:100%' }))); win.title(basename(path)); win.snap = () => path; return; }
+    if (String(path).startsWith('host:') && !win.loaded) { const wait1 = h('p', { class: 'empty', text: 'Opening' }); el.append(wait1); const hp = path.slice(5); (async () => { try { const st = await host.d.fs.stat(native(hp)); if (st.size > 2e6) throw Error('That file is too large to edit here'); const s = await host.d.fs.readFile(native(hp), 'utf8'); if (s.slice(0, 4000).includes('\0')) throw Error('That is not a text file'); win.loaded = { s, m: st.mtimeMs }; wait1.remove(); APP.editor.build(el, win, arg); } catch (e) { oops(e); win.close(true); } })(); win.snap = () => path; win.title(hostName(hp)); return; }
+    const real = win.loaded ? path.slice(5) : null; if (real) saved = win.loaded.s;
     const ta = h('textarea', { class: 'ed', id: 'ed' + win.pid, spellcheck: false, 'aria-label': 'File contents', value: arg?.text ?? saved, autocapitalize: 'off' }), ask = h('input', { class: 'fld', id: 'edask' + win.pid, placeholder: 'Tell Claude how to change this', 'aria-label': 'Tell Claude how to change this', enterkeyhint: 'send' }), go = h('button', { class: 'send', 'aria-label': 'Ask Claude' }, icon('spark')), un = h('button', { class: 'btn', text: 'Undo change', hidden: true }), sv = h('button', { class: 'btn go', text: 'Save' }), run = h('button', { class: 'btn', text: 'Run' });
-    const dirty = () => ta.value !== saved, mark = () => { win.title((path ? basename(path) : 'New file') + (dirty() ? ' (edited)' : '')); sv.disabled = !dirty() && !!path; run.hidden = !path || !/\.(sh|js|app)$/.test(path); };
-    const save = async () => { try { if (!path) { const n = await promptBox('Save as', 'Documents/note.md', 'Save'); if (!n) return false; path = norm(n, HOME); if (fs.has(path) && !await confirmBox({ title: 'Replace the file with this name?', body: tilde(path), ok: 'Replace' })) { path = null; return false; } } fs.mkdir(dirname(path), {}, true); fs.write(path, ta.value, {}); saved = ta.value; mark(); if (path.endsWith('.app')) emit('apps'); return true; } catch (e) { oops(e); return false; } };
+    const dirty = () => ta.value !== saved, mark = () => { win.title((path ? basename(path) : 'New file') + (dirty() ? ' (edited)' : '')); sv.disabled = !dirty() && !!path; run.hidden = !path || !!real || !/\.(sh|js|app)$/.test(path); };
+    const save = async () => { try { if (real) { const st = await host.d.fs.stat(native(real)).catch(() => null); if (st && st.mtimeMs !== win.loaded.m && !await confirmBox({ title: 'This file changed on disk. Replace it?', body: hostTilde(real), ok: 'Replace' })) return false; await host.d.fs.writeFile(native(real), ta.value, 'utf8'); win.loaded.m = (await host.d.fs.stat(native(real))).mtimeMs; saved = ta.value; mark(); emit('hostfs', real); return true; } if (!path) { const n = await promptBox('Save as', 'Documents/note.md', 'Save'); if (!n) return false; path = norm(n, HOME); if (fs.has(path) && !await confirmBox({ title: 'Replace the file with this name?', body: tilde(path), ok: 'Replace' })) { path = null; return false; } } fs.mkdir(dirname(path), {}, true); fs.write(path, ta.value, {}); saved = ta.value; mark(); if (path.endsWith('.app')) emit('apps'); return true; } catch (e) { oops(e); return false; } };
     sv.onclick = save; ta.oninput = mark; run.onclick = async () => { if (dirty() && !await save()) return; path.endsWith('.app') ? launch(path) : launch('terminal', { run: `${path.endsWith('.js') ? 'js' : 'sh'} '${tilde(path).replace(/'/g, "'\\''").replace(/^~/, HOME)}'` }); };
     un.onclick = () => { const v = ta.value; ta.value = undo; undo = v; un.textContent = un.textContent === 'Undo change' ? 'Redo change' : 'Undo change'; mark(); };
     const change = async () => {
@@ -202,7 +206,7 @@ const APP = window.APPREG = {
     ta.onkeydown = e => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); mark(); } }; el.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); } };
     win.on('fs', p => { if (p === path && fs.has(path) && !dirty() && !ctl) { const c = fs.read(path); if (c !== saved) { ta.value = saved = c; mark(); } } });
     win.guard = async () => !dirty() || await confirmBox({ title: 'Close without saving?', body: path ? tilde(path) : 'New file', ok: 'Close', bad: true }); win.onclose = () => ctl?.abort(); win.snap = () => ({ path, ...(dirty() ? { text: ta.value } : {}) });
-    el.append(h('div', { class: 'row' }, h('span', { class: 'sp', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:14px', text: path ? tilde(path) : 'Not saved yet' }), un, run, sv), ta, h('div', { class: 'row' }, ask, go)); mark(); if (!coarse) ta.focus();
+    el.append(h('div', { class: 'row' }, h('span', { class: 'sp', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:14px', text: real ? `${host.label}: ${hostTilde(real)}` : path ? tilde(path) : 'Not saved yet' }), un, run, sv), ta, h('div', { class: 'row' }, ask, go)); mark(); if (!coarse) ta.focus();
   } },
 
   appmaker: { name: 'App Maker', color: '#e0115f', icon: 'wand', one: true, w: 620, h: 560, build(el, win, arg) {
@@ -245,7 +249,7 @@ const APP = window.APPREG = {
         h('h3', { text: 'How Claude thinks' }), h('div', { class: 'seg' }, [['default', 'Balanced'], ['complex', 'Deepest']].map(([k, t]) => h('button', { class: config.tier === k ? 'on' : '', 'aria-pressed': config.tier === k, text: t, onclick: () => setConfig('tier', k) }))), h('p', { style: 'margin-top:8px', text: 'Deepest is slower and uses more of your Claude limits.' }),
         h('h3', { text: 'What Claude remembers' }), h('p', { text: 'Claude reads one file on every request. You can edit it.' }), h('button', { class: 'btn', text: 'Open memory file', onclick: () => { if (!fs.has(MEMORY)) { fs.mkdir(dirname(MEMORY), {}, true); fs.write(MEMORY, '# What Claude should remember\n'); } launch('editor', MEMORY); } }),
         h('h3', { text: 'Storage' }), h('p', { text: S }), store.dirty.size ? h('button', { class: 'btn', text: `Save ${store.dirty.size} waiting now`, onclick: flush }) : '',
-        inst ? [h('h3', { text: 'Desktop app' }), h('button', { class: 'btn', text: inst.s === 'installed' ? 'Open the app' : 'Install ManaOS on this computer', onclick: async () => { try { inst.s === 'installed' ? await inst.d.install.open?.() : await inst.d.install.request(); } catch { } } })] : '',
+        h('h3', { text: 'This computer' }), ...hostPanel(),
         h('h3', { text: 'Start over' }), h('p', { text: 'Deletes your files, apps, conversation and settings.' }), h('button', { class: 'btn bad', text: 'Erase everything', onclick: async () => { if (await confirmBox({ title: 'Erase everything in ManaOS?', body: 'Your files, apps, memory and conversation will be deleted. This cannot be undone.', ok: 'Erase', bad: true })) { [...wins].forEach(w => w.close(true)); chat.turns = []; await wipe(); Object.assign(config, { name: 'user', wallpaper: 'auto', tier: 'default' }); emit('config'); emit('apps'); notify('ManaOS is back to new', ''); } } }),
         h('h3', { text: 'About' }), h('p', { text: `ManaOS ${VERSION}, by Tiny Mana Studios. It imitates Linux inside a web page and does not run Linux programs.` }));
     };
@@ -283,14 +287,14 @@ window.launch = (id, arg) => {
 window.openTarget = (t, cwd = HOME) => { const p = norm(t, cwd); if (fs.has(p)) return fs.isDir(p) ? launch('files', p) : p.endsWith('.app') ? launch(p) : launch('editor', p); const a = findApp(t); if (a) return launch(a); throw Error(`${t}: no app or file by that name`); };
 
 /* ---------- desktop furniture ---------- */
-const DOCK = ['claude', 'terminal', 'files', 'appmaker', 'editor', 'monitor', 'settings'];
 function drawDock() {
+  const DOCK = host.on ? ['claude', 'projects', 'realterm', 'computer', 'editor', 'appmaker', 'files', 'monitor', 'settings'] : ['claude', 'projects', 'files', 'terminal', 'appmaker', 'editor', 'monitor', 'settings'];
   const mine = wins.filter(w => !DOCK.includes(w.app)), btn = (id, a, wide, act) => h('button', { class: [wide && 'wide', wins.some(w => w.app === id) && 'run'].filter(Boolean).join(' '), title: a.name, 'aria-label': a.name, onclick: act || (() => { const W = wins.filter(w => w.app === id).sort((x, y) => y.z - x.z), t = top(); if (!W.length) return launch(id); if (W[0] === t && W.length === 1) { t.min = true; restack(); } else focus(W[W[0] === t ? W.length - 1 : 0]); }) }, tile(a));
   $('#dock').replaceChildren(...DOCK.map((id, i) => btn(id, APP[id], i > 3)), ...[...new Set(mine.map(w => w.app))].map(p => btn(p, appInfo(p), true)), btn('', { name: 'All apps', color: '#3b45b0', icon: 'grid' }, false, menu));
 }
 function menu() {
   const m = $('#menu'); if (!m.hidden) { m.hidden = true; return; }
-  const g = h('div', { class: 'grid' }), q = h('input', { class: 'fld', id: 'menuq', placeholder: 'Find an app', 'aria-label': 'Find an app' }), all = [...Object.entries(APP).map(([id, a]) => ({ ...a, id })), ...appList().map(a => ({ ...a, id: a.path }))];
+  const g = h('div', { class: 'grid' }), q = h('input', { class: 'fld', id: 'menuq', placeholder: 'Find an app', 'aria-label': 'Find an app' }), all = [...Object.entries(APP).filter(([, a]) => !a.host || host.on).map(([id, a]) => ({ ...a, id })), ...appList().map(a => ({ ...a, id: a.path }))];
   const draw = () => { const s = q.value.toLowerCase(), L = all.filter(a => a.name.toLowerCase().includes(s)); g.replaceChildren(...L.map(a => h('button', { class: 'it', onclick: () => { try { launch(a.id); } catch (e) { oops(e); } } }, tile(a), h('span', { text: a.name })))); if (!L.length) g.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', { text: 'No app called that' }), h('button', { class: 'btn go', text: 'Have Claude make it', onclick: () => launch('appmaker', { prompt: q.value }) }))); };
   q.oninput = draw; q.onkeydown = e => { if (e.key === 'Enter') g.querySelector('button')?.click(); }; m.replaceChildren(h('div', {}, h('div', { class: 'row', style: 'padding:0' }, q, h('button', { class: 'ib', 'aria-label': 'Close', onclick: () => m.hidden = true }, icon('x'))), g)); draw(); m.hidden = false; if (!coarse) q.focus();
 }
@@ -304,14 +308,28 @@ on('core', () => { document.body.classList.toggle('think', core.busy > 0); if (b
 on('apps', drawDock);
 $('#brand').onclick = menu; $('#clock').onclick = () => launch('monitor'); $('#saved').onclick = () => launch('settings'); $('#star').onclick = () => launch('claude');
 $('#ask').onsubmit = e => { e.preventDefault(); const t = $('#askbox').value; if (!t.trim()) return launch('claude'); if (chat.busy) return notify('Claude is still working', 'Wait for it to finish, or press Stop.'); $('#askbox').value = ''; $('#askbox').blur(); launch('claude'); sendChat(t); };
-$('#tries').append(...['Build me a habit tracker', 'Give me a tour', 'Write a script that tidies Downloads'].map(t => h('button', { text: t, onclick: () => { if (chat.busy) return launch('claude'); launch('claude'); sendChat(t); } })));
+$('#tries').append(...['What should I work on next?', 'Build me a habit tracker', 'Give me a tour'].map(t => h('button', { text: t, onclick: () => { if (chat.busy) return launch('claude'); launch('claude'); sendChat(t); } })));
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#menu').hidden) $('#menu').hidden = true; if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); menu(); } if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); launch('terminal'); } });
 addEventListener('resize', restack);
 
+/* ---------- connecting the real computer ---------- */
+function hostPanel() {
+  const go = (t, f) => h('button', { class: 'btn go', text: t, onclick: async () => { try { await f(); } catch (e) { oops(e); } } }), p = t => h('p', { text: t });
+  if (host.on) return [p(`Connected to ${host.info.hostname}. Claude can run commands on it. Ones that only look run at once; anything else asks you first.`), h('button', { class: 'btn', text: 'Change permissions', onclick: () => host.d.permissions.manage().catch(oops) })];
+  if (host.d?.fs) return [p('ManaOS is installed here but not connected yet. Full access lets it open your real files and run real commands. Claude asks before running anything that changes something.'), go(host.state === 'denied' ? 'Open permissions' : 'Connect this computer', hostConnect)];
+  if (host.install === 'available') return [p('Install ManaOS as an app to use your real files, terminal and repos here.'), go('Install on this computer', async () => { const r = await host.d.install.request(); if (r === 'installed') { host.install = r; emit('host'); } })];
+  if (host.install === 'installed') return [p('ManaOS is installed on this computer. Your real files and terminal work in the app, not in this page.'), go('Open the app', () => host.d.install.open?.())];
+  return [p('To use your real files and terminal, open ManaOS in the Claude desktop app on your Mac or PC and choose Install as app. Do it once on each computer.')];
+}
+window.UI = { $, h, icon, tile, esc, md, SVG, coarse, small, oops, promptBox, openWin, focus, top, wins, hostPanel, APP };
+window.EXTRA?.forEach(f => f(window.UI));
+let offered = false;
+on('host', () => { drawDock(); emit('config'); if (host.d?.fs && host.state === 'prompt' && !offered) { offered = true; notify('Use your real files here?', 'ManaOS can open this computer’s files, terminal and repos.', ['Connect', () => hostConnect().catch(oops)]); } });
+on('synced', L => { if (L.includes(CONV) && !chat.busy) { try { const t = JSON.parse(fs.read(CONV)); if (Array.isArray(t)) { chat.turns = t; emit('chat', 'new'); } } catch { } } });
+
 /* ---------- boot ---------- */
-let dls = null, inst = null;
+let dls = null;
 use('downloads').then(d => dls = d);
-use('desktop').then(async d => { const s = await d?.install?.state?.(); if (s === 'available' || s === 'installed') inst = { d, s }; }).catch(() => { });
 async function start(was) {
   base.forEach((n, p) => nodes.set(p, { ...n }));
   procs.set(1, { pid: 1, name: 'claude (init)', user: 'claude', start: T0 }); nextPid = 2;

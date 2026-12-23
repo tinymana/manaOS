@@ -1,6 +1,6 @@
 'use strict';
 /* ManaOS kernel: events, filesystem, storage, processes, and Claude as PID 1. */
-const VERSION = '1.0', HOME = '/home/user', T0 = Date.now();
+const VERSION = '1.1', HOME = '/home/user', T0 = Date.now();
 const bus = new EventTarget();
 const emit = (n, d) => bus.dispatchEvent(new CustomEvent(n, { detail: d }));
 const on = (n, f) => { const g = e => f(e.detail); bus.addEventListener(n, g); return () => bus.removeEventListener(n, g); };
@@ -116,7 +116,7 @@ const fs = {
 
 /* ---------- storage ----------
    mode: connecting | account (private to this person) | browser | unsaved */
-const store = { mode: 'connecting', col: null, busy: false, dirty: new Set(), timer: 0, last: 0, warned: false };
+const store = { mode: 'connecting', col: null, busy: false, dirty: new Set(), flying: new Set(), timer: 0, last: 0, warned: false };
 const keyOf = p => {                          // stable record id for a path
   let a = 0xdeadbeef, b = 0x41c6ce57, c = 0x9e3779b9;
   for (let i = 0; i < p.length; i++) { const k = p.charCodeAt(i); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); c = Math.imul(c ^ k, 2246822519) + i | 0; }
@@ -143,7 +143,7 @@ async function flush() {
       localStorage.setItem('manaos-fs', JSON.stringify(all)); store.dirty.clear(); store.last = Date.now();
     } catch { store.mode = 'unsaved'; }
   } else while (store.dirty.size && store.mode === 'account') {
-    const p = store.dirty.values().next().value; store.dirty.delete(p);
+    const p = store.dirty.values().next().value; store.dirty.delete(p); store.flying.add(p);
     const r = record(p), ref = store.col.doc(keyOf(p));
     try { await (r ? ref.set(r) : ref.delete()); store.last = Date.now(); }
     catch (e) {
@@ -152,13 +152,14 @@ async function flush() {
       if (['invalid_argument', 'revoked', 'not_granted', 'quota_exceeded'].includes(e?.code)) store.mode = 'unsaved';
       if (!store.warned) { store.warned = true; notify('Some changes are not saved', e?.code === 'quota_exceeded' ? 'Storage is full. Delete files, then reload.' : 'ManaOS could not reach your storage. Keep this page open.'); }
       if (store.mode === 'account') store.timer = setTimeout(flush, 8000);
-      break;
+      store.flying.delete(p); break;
     }
+    store.flying.delete(p);
   }
   store.busy = false; emit('store');
 }
 function applyRecord(r) {
-  if (!r?.p || store.dirty.has(r.p)) return;
+  if (!r?.p || store.dirty.has(r.p) || store.flying.has(r.p)) return;
   if (r.del) { nodes.delete(r.p); return; }
   let d = dirname(r.p);
   while (d !== '/' && !nodes.has(d)) { nodes.set(d, { t: 'd', m: r.m }); d = dirname(d); }
@@ -177,7 +178,7 @@ async function mount() {
         if (q.docs.length < 1000) break;
         last = q.docs[q.docs.length - 1].data().p;
       }
-      store.col = col; store.mode = 'account';
+      store.col = col; store.mode = 'account'; follow(col);
     }
   } catch (e) { log('storage', 'account storage failed: ' + (e?.code || e), 'error'); }
   if (store.mode === 'connecting') {
@@ -187,6 +188,21 @@ async function mount() {
   loadConfig();
   log('storage', { account: 'home mounted from your account', browser: 'home mounted from this browser only', unsaved: 'home is in memory only' }[store.mode]);
   emit('fs', HOME); emit('store'); if (store.dirty.size) flush();
+}
+/* Live sync: a change saved on one device shows up on the others. */
+const sameRec = (r, n) => n && !n.get && r.t === n.t && (r.t === 'd' || r.c === n.c) && !!r.x === !!n.x;
+function follow(col) {
+  try {
+    col.onSnapshot(q => {
+      const hit = [];
+      for (const c of q.docChanges()) {
+        const r = c.doc.data(); if (!r?.p) continue;
+        if (c.type === 'removed') { if (store.dirty.has(r.p) || store.flying.has(r.p)) continue; const b = base.get(r.p); if (b) nodes.set(r.p, { ...b }); else if (!nodes.delete(r.p)) continue; hit.push(r.p); }
+        else if (r.del ? nodes.has(r.p) : !sameRec(r, nodes.get(r.p))) { const was = nodes.get(r.p); applyRecord(r); if (nodes.get(r.p) !== was) hit.push(r.p); }
+      }
+      if (hit.includes(CFG)) loadConfig(); hit.forEach(p => emit('fs', p)); if (hit.some(p => p.endsWith('.app'))) emit('apps'); if (hit.length) emit('synced', hit);
+    }, e => log('storage', 'live sync stopped: ' + e?.code, 'warn'));
+  } catch (e) { log('storage', 'live sync is not available', 'warn'); }
 }
 async function wipe() {                        // factory reset
   const all = [...nodes.keys(), ...base.keys()];
@@ -281,7 +297,7 @@ home:
 ${home}
 
 Memory file:
-${mem}`;
+${mem}${hostPrompt()}`;
 }
 
 /* One agent turn. cb: onText(whole), onStep({name,label,out,code,done}) */
@@ -300,8 +316,9 @@ async function agent(prompt, { history = [], signal, onText, onStep, title } = {
       execute: i => step('write', 'Write ' + i.path, () => { const p = norm(i.path, HOME); fs.mkdir(dirname(p), { agent: true }, true); fs.write(p, i.content, { agent: true }); return `wrote ${tilde(p)} (${human(fs.size(p))})`; })() },
     { name: 'build_app', description: 'Install an app you wrote (or replace one by the same name) and open it. Returns its path.', inputSchema: obj({ name: str('Short app name'), html: str('The whole app HTML') }, ['name', 'html']),
       execute: i => step('app', 'Build ' + i.name, () => { const p = installApp(i.name, i.html, { agent: true }); launch(p); return 'installed and opened ' + tilde(p); })() },
-    { name: 'open', description: 'Open a window for the person: a built-in app (terminal, files, editor, monitor, settings, appmaker), an installed app name, or a file or folder path.', inputSchema: obj({ target: str('App name or path') }, ['target']),
+    { name: 'open', description: 'Open a window for the person: a built-in app (terminal, files, editor, monitor, settings, appmaker, projects, realterm for the real computer terminal, computer for its files), an installed app name, or a file or folder path.', inputSchema: obj({ target: str('App name or path') }, ['target']),
       execute: i => step('open', 'Open ' + i.target, () => { openTarget(String(i.target)); return 'opened'; })() },
+    ...hostTools(step, str, obj),
   ];
   const canTool = core.limits ? !!core.limits.tools : true;
   await core.ready;
@@ -315,7 +332,7 @@ function devClaude(q) { devReply = '(thinking)\n'; agent(q, { title: '/dev/claud
 
 /* ---------- apps on disk ---------- */
 const APPS = HOME + '/Apps';
-const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'app';
+const slug = s => String(s).normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'app';
 function appInfo(p) {
   let i = {}; try { i = JSON.parse(/<!--\s*app:\s*(\{.*?\})\s*-->/.exec(fs.read(p).slice(0, 600))[1]); } catch { }
   return { path: p, id: basename(p).replace(/\.app$/, ''), name: String(i.name || basename(p).replace(/\.app$/, '')).slice(0, 24), color: /^#[0-9a-f]{3,8}$/i.test(i.color) ? i.color : '#0066ff' };

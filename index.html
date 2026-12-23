@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>ManaOS</title>
-<meta name="claude:search" content="A web operating system styled after Linux, with Claude running as its first process. Type to Claude in the bar on the desktop, open windows, use a bash-like terminal, manage files, edit text, watch processes, and have new apps written and installed on request. White or deep navy desktop with a large ribbon M in cyan, blue and violet. Also: web desktop, webOS, Linux simulator, AI desktop, browser shell.">
+<meta name="claude:search" content="A web operating system styled after Linux, with Claude running as its first process. Type to Claude in the bar on the desktop, open windows, use a bash-like terminal, manage files, edit text, watch processes, track projects and their git repos across computers, and have new apps written and installed on request. White or deep navy desktop with a large ribbon M in cyan, blue and violet. Also: web desktop, webOS, Linux simulator, AI desktop, browser shell.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
 <link rel="icon" href="img/mark.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Nunito:wght@500;700;800&display=swap">
@@ -106,6 +107,13 @@ details.st{border-left:0;margin:0 0 8px;background:var(--sink);border-radius:12p
 .walls{display:flex;gap:10px;flex-wrap:wrap}.walls button{width:104px;font-size:14px;font-weight:700}.walls i{display:block;height:68px;border-radius:14px;border:2px solid var(--line);margin-bottom:4px;background-size:62% auto;background-repeat:no-repeat;background-position:center}.walls .on i{border-color:var(--act);border-width:3px}
 .seg{display:flex;gap:8px;flex-wrap:wrap}.seg button{min-height:44px;padding:0 16px;border-radius:12px;background:var(--sink);font-weight:700}.seg .on{background:var(--blue);color:#fff}
 iframe{flex:1;border:0;width:100%;background:var(--win)}.oops{background:var(--sink);padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:14px;flex:none}.oops span{flex:1;overflow-wrap:anywhere}
+/* projects */
+.pj{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;padding:12px 14px;border-top:1px solid var(--line);align-items:center;min-height:64px}.pj b{font-size:17px}.pj .nx{color:var(--mute);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj .g{grid-column:1/-1;font-size:14px;color:var(--act);font-weight:700}@media(hover:hover){.pj:hover{background:var(--sink)}}
+.pill{font-size:13px;font-weight:700;padding:3px 10px;border-radius:9px;background:var(--sink);white-space:nowrap}.pill.active{background:var(--blue);color:#fff}.pill.live{background:light-dark(#d5f5e4,#0c4a30)}
+.tk{display:flex;align-items:center;gap:10px;min-height:44px}.tk input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue);flex:none;margin:0}.tk span{flex:1;overflow-wrap:anywhere}.tk.done span{text-decoration:line-through;color:var(--mute)}.tk button{width:44px;height:44px;color:var(--mute);display:grid;place-items:center}
+.box{background:var(--sink);border-radius:16px;padding:14px;margin-bottom:10px}.box p{margin:2px 0 10px}.box .btn{background:var(--win)}.box .btn.go{background:var(--blue)}.lb{display:block;font-weight:700;margin:18px 0 6px}
+.hf{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:4px 14px;text-align:left}.hf .i{color:var(--act);flex:none}.hf.d{font-weight:700}.hf span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hf small{color:var(--mute);font-size:14px}.hf.sel{background:light-dark(#dfe8ff,#1b2a80)}
+.xt{flex:1;min-height:0;background:#04082b;padding:8px 0 4px 10px}
 /* overlays */
 #menu,#shade{position:fixed;inset:0;z-index:9500;background:var(--desk)}#menu{padding:16px;overflow:auto}#menu>div{max-width:760px;margin:0 auto}#menu .grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));padding:16px 0}#menu .tile,.it .tile{width:58px;height:58px;border-radius:18px;font-size:23px}
 #shade{background:#04082b99;z-index:9800;display:grid;place-items:center;padding:16px}#dlg{background:var(--win);border-radius:22px;padding:22px;width:min(100%,440px)}#dlg h3{margin:0 0 8px;font-size:21px;line-height:1.2}#dlg pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 var(--mono);background:var(--sink);border-radius:12px;padding:10px 12px;margin:0 0 14px;max-height:36vh;overflow:auto}#dlg .row{padding:14px 0 0;justify-content:flex-end}
@@ -117,6 +125,8 @@ iframe{flex:1;border:0;width:100%;background:var(--win)}.oops{background:var(--s
 <script src="kernel.js"></script>
 <script src="shell.js"></script>
 <script src="packages.js"></script>
+<script src="host.js"></script>
+<script src="projects.js"></script>
 <script src="desktop.js"></script>
 </body>
 </html>
